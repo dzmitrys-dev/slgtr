@@ -1,0 +1,27 @@
+# build output
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+
+# local secrets and tooling
+.env
+.env.*
+*.pfx
+appsettings.*.local.json
+.DS_Store
+
+# test and coverage artifacts
+TestResults/
+coverage/
+*.trx
+*.coverage
+
+# local spike and scratch files
+*.log
+tmp/

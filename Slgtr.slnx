@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Slgtr/">
+    <Project Path="src/Slgtr/Slgtr.Client/Slgtr.Client.csproj" />
+    <Project Path="src/Slgtr/Slgtr/Slgtr.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Slgtr.Tests/Slgtr.Tests.csproj" />
+  </Folder>
+</Solution>
