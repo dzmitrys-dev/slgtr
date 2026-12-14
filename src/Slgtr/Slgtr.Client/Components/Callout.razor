@@ -1,0 +1,13 @@
+@* A tinted box for something the user must act on. Tone is "danger" (error) or "info" (explanation). *@
+<div class="callout callout-@Tone" role="@(Tone == "danger" ? "alert" : "status")">
+    <Icon Name="@(Tone == "danger" ? "alert" : "info")" />
+    <div class="callout-body">@ChildContent</div>
+</div>
+
+@code {
+    [Parameter]
+    public string Tone { get; set; } = "danger";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

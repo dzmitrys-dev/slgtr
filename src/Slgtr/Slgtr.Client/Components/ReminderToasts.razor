@@ -1,0 +1,33 @@
+@*
+    Fired reminders. They stay until the user closes them: a reminder that disappears by itself is not a reminder.
+    The component subscribes to the service itself: it has no parameters, so the parent's re-render would skip it.
+*@
+@implements IDisposable
+
+<div class="toasts">
+    @foreach (var item in Reminders.Items.Where(i => i.Fired))
+    {
+        <div class="toast" role="status" aria-atomic="true">
+            <span class="toast-icon"><Icon Name="bell" /></span>
+            <div>
+                <h4>@item.Subject</h4>
+                <p>@item.Action</p>
+                <span class="when mono">Срок: @(item.Deadline is { } deadline ? "до " + deadline.ToString("HH:mm") : "не указан")</span>
+            </div>
+            <button class="btn btn-icon" type="button" aria-label="Закрыть напоминание" @onclick="() => Reminders.Dismiss(item.Id)">
+                <Icon Name="close" />
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Inject]
+    private ReminderService Reminders { get; set; } = null!;
+
+    protected override void OnInitialized() => Reminders.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Reminders.Changed -= OnChanged;
+}

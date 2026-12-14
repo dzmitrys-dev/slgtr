@@ -1,0 +1,37 @@
+@* The reply the writer agent produced. It is never sent from here; the user copies it into their own mail. *@
+<div class="draft" aria-label="Черновик ответа">
+    <div class="draft-head">
+        <span class="label">Черновик · @Draft.Language.ToUpperInvariant()</span>
+        <button class="btn btn-icon" type="button" aria-label="Скопировать черновик" title="Скопировать" @onclick="OnCopy">
+            <Icon Name="@(Copied ? "check" : "copy")" />
+        </button>
+    </div>
+
+    @if (Draft.GuardTriggered)
+    {
+        <p class="note warn-note">
+            <Icon Name="alert" Size="14" />
+            Проверьте формулировку: похоже на согласие. Отправлять или править — решать вам.
+        </p>
+    }
+
+    <p class="draft-body" lang="@Draft.Language">@Draft.Text</p>
+
+    <p class="note" role="status">
+        <Icon Name="@(Copied ? "check" : "info")" Size="14" />
+        @(Copied ? "Скопировано в буфер обмена." : "Не отправлено. Условия не согласованы: решение за вами.")
+    </p>
+
+    <span class="draft-run mono">@Draft.Run.Model · @Ru.Elapsed(Draft.Run.ElapsedMs)@(Draft.Run.FromCache ? " · из кэша" : "")</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public required DraftResponse Draft { get; set; }
+
+    [Parameter]
+    public bool Copied { get; set; }
+
+    [Parameter]
+    public EventCallback OnCopy { get; set; }
+}

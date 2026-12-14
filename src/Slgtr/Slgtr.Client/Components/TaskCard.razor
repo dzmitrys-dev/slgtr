@@ -1,0 +1,110 @@
+@* One thread that waits for the user: what is expected, by when, and the two actions. *@
+<article class="card task" aria-label="Тема @Task.Subject">
+    <div class="task-top">
+        <div class="task-title">
+            <h3>@Task.Subject</h3>
+            @if (!string.IsNullOrEmpty(Task.From))
+            {
+                <p class="who">@Task.From</p>
+            }
+        </div>
+        <div class="due @Tone">
+            @if (Task.Deadline is { } deadline)
+            {
+                <div class="t">@deadline.ToString("HH:mm")</div>
+            }
+            <div class="c">@DueCaption</div>
+        </div>
+    </div>
+
+    <p class="ask"><b>Чего ждут:</b> @Task.Action</p>
+
+    <div class="task-meta">
+        <span>@Task.EmailCount @Ru.Plural(Task.EmailCount, "письмо", "письма", "писем")</span>
+        <span class="sep">·</span>
+        <span>@Task.Language.ToUpperInvariant()</span>
+        @if (Task.PreviousDeadline is { } previous)
+        {
+            <span class="sep">·</span>
+            <span>срок перенесён с @previous.ToString("HH:mm")</span>
+        }
+        @if (Tone != "")
+        {
+            <span class="tag @Tone"><Icon Name="clock" Size="12" />@(Tone == "soon" ? "Срок близко" : "Просрочено")</span>
+        }
+    </div>
+
+    @if (DraftOpen && DraftError is not null)
+    {
+        <Callout>
+            <p>@DraftError</p>
+            <button class="btn" type="button" disabled="@DraftBusy" @onclick="OnToggleDraft">Повторить</button>
+        </Callout>
+    }
+
+    @if (DraftOpen && Draft is not null)
+    {
+        <DraftPanel Draft="Draft" Copied="Copied" OnCopy="OnCopy" />
+    }
+
+    <div class="actions">
+        <button class="btn" type="button" aria-pressed="@DraftOpen" aria-expanded="@DraftOpen" disabled="@DraftBusy" @onclick="OnToggleDraft">
+            <Icon Name="draft" />
+            @(DraftBusy ? "Пишем черновик…" : DraftOpen ? "Скрыть черновик" : "Черновик")
+        </button>
+        <button class="btn" type="button" disabled="@ReminderScheduled" @onclick="OnRemind">
+            <Icon Name="bell" />
+            @(ReminderScheduled ? "Напоминание поставлено" : "Напомнить через 30 секунд")
+        </button>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public required TaskItem Task { get; set; }
+
+    [Parameter]
+    public TimeOnly Now { get; set; }
+
+    [Parameter]
+    public DraftResponse? Draft { get; set; }
+
+    [Parameter]
+    public bool DraftOpen { get; set; }
+
+    [Parameter]
+    public bool DraftBusy { get; set; }
+
+    [Parameter]
+    public string? DraftError { get; set; }
+
+    [Parameter]
+    public bool ReminderScheduled { get; set; }
+
+    [Parameter]
+    public bool Copied { get; set; }
+
+    [Parameter]
+    public EventCallback OnToggleDraft { get; set; }
+
+    [Parameter]
+    public EventCallback OnRemind { get; set; }
+
+    [Parameter]
+    public EventCallback OnCopy { get; set; }
+
+    private TimeSpan UntilDeadline => (Task.Deadline ?? Now) - Now;
+
+    /// <summary>"" when the deadline is comfortable, "soon" within an hour, "overdue" in the past. Not colour alone: the caption says it too.</summary>
+    private string Tone => Task.Deadline is null
+        ? ""
+        : UntilDeadline < TimeSpan.Zero ? "overdue"
+        : UntilDeadline <= TimeSpan.FromHours(1) ? "soon"
+        : "";
+
+    private string DueCaption => Task.Deadline is null
+        ? "срок не указан"
+        : UntilDeadline < TimeSpan.Zero
+            ? "просрочен на " + Ru.Span(-UntilDeadline)
+            : "сегодня · через " + Ru.Span(UntilDeadline);
+}

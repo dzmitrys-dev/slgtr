@@ -1,7 +1,435 @@
 ﻿@page "/"
+@inject ApiClient Api
+@inject ReminderService Reminders
+@inject IJSRuntime JS
+@implements IDisposable
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Почтовый помощник — сводка почты</PageTitle>
 
-<h1>Hello, world!</h1>
+<header class="topband">
+    <div class="wrap bar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true"><span></span></span>
+            Почтовый помощник
+            <small>для руководителя</small>
+        </div>
+        <div class="bar-meta">
+            <span class="hide-s mono">@DateLabel</span>
+            <span class="pill"><i class="dot @DotClass" aria-hidden="true"></i>@StatusText</span>
+        </div>
+    </div>
 
-Welcome to your new app.
+    <div class="wrap hero">
+        <div>
+            <h1>Сводка почты</h1>
+            <p>Кому ответить в первую очередь и какие сроки близко.</p>
+        </div>
+        @if (summary is not null)
+        {
+            <div class="meta-line mono">
+                <span>@LetterCount</span>
+                <span class="sep">·</span>
+                <span>@ThreadCount</span>
+                <span class="sep">·</span>
+                @if (summary.Run.FromCache)
+                {
+                    <span class="tag info"><Icon Name="check" Size="12" />Из кэша · @Ru.Elapsed(summary.Run.ElapsedMs)</span>
+                }
+                else
+                {
+                    <span>сводка за @Ru.Elapsed(summary.Run.ElapsedMs) · @summary.Run.Model</span>
+                }
+            </div>
+        }
+    </div>
+</header>
+
+<main class="wrap grid">
+    <section class="card" aria-labelledby="input-title">
+        <div class="card-head">
+            <h2 class="card-title" id="input-title">Письма</h2>
+            <label class="plain" for="now">
+                Сейчас
+                <input id="now" class="time" type="time" value="@nowText" @onchange="NowChanged" />
+            </label>
+        </div>
+
+        <textarea id="emails" name="emails" class="mailbox" aria-label="Письма одним блоком" spellcheck="false"
+                  @bind="emailsText" @bind:event="oninput" @bind:after="InputChanged"></textarea>
+
+        <div class="card-foot">
+            <p class="help">Время, отправитель и тема, текст. Письма разделены пустой строкой. Срок можно править прямо здесь.</p>
+            <div class="actions">
+                <button class="btn" type="button" @onclick="ResetSample">
+                    <Icon Name="reset" />Вернуть пример
+                </button>
+                <button class="btn btn-primary" type="button" disabled="@busy" aria-busy="@busy" @onclick="BuildSummary">
+                    @if (busy)
+                    {
+                        <span class="spin" aria-hidden="true"></span>
+                    }
+                    @ButtonLabel
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <div aria-busy="@busy">
+        @if (errorText is not null)
+        {
+            <div class="stack-top">
+                <Callout>
+                    <strong>@errorTitle</strong>
+                    <p>@errorText</p>
+                    <button class="btn" type="button" disabled="@busy" @onclick="BuildSummary">Повторить</button>
+                </Callout>
+            </div>
+        }
+
+        @if (summary is null && busy)
+        {
+            <p class="phase" role="status">@(phase == Phase.Waking ? "Будим сервер…" : "Собираем сводку…")</p>
+            <SummarySkeleton />
+        }
+        else if (summary is null && errorText is null)
+        {
+            <div class="card empty">
+                <p>Нажмите «Собрать сводку»: темы встанут по сроку, самые срочные сверху.</p>
+            </div>
+        }
+
+        @if (summary is not null)
+        {
+            @if (Stale)
+            {
+                <p class="stale" role="status"><Icon Name="alert" Size="14" />Письма изменились. Соберите сводку заново.</p>
+            }
+
+            <section class="section" aria-labelledby="tasks-title">
+                <h2 class="section-head" id="tasks-title">От вас ждут <span class="count">@summary.Tasks.Count</span></h2>
+                @if (summary.Tasks.Count == 0)
+                {
+                    <div class="card empty">
+                        <p>Задач нет: все письма пришли для сведения.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="stack @(busy ? "is-busy" : "")">
+                        @foreach (var task in summary.Tasks)
+                        {
+                            <TaskCard Task="task"
+                                      Now="Now"
+                                      Draft="drafts.GetValueOrDefault(task.Key)"
+                                      DraftOpen="draftKey == task.Key"
+                                      DraftBusy="draftBusy && draftKey == task.Key"
+                                      DraftError="@(draftKey == task.Key ? draftError : null)"
+                                      ReminderScheduled="Reminders.IsScheduled(task.Key)"
+                                      Copied="copiedKey == task.Key"
+                                      OnToggleDraft="() => ToggleDraft(task)"
+                                      OnRemind="() => Remind(task)"
+                                      OnCopy="() => CopyDraft(task)" />
+                        }
+                    </div>
+                }
+            </section>
+
+            @if (summary.Fyi.Count > 0)
+            {
+                <section class="section" aria-labelledby="fyi-title">
+                    <h2 class="section-head" id="fyi-title">Для сведения <span class="count">@summary.Fyi.Count</span></h2>
+                    <div class="card fyi">
+                        @foreach (var item in summary.Fyi)
+                        {
+                            <div class="fyi-row">
+                                <span class="s">
+                                    @item.Subject
+                                    @if (!string.IsNullOrEmpty(item.From))
+                                    {
+                                        <span class="who">· @item.From</span>
+                                    }
+                                </span>
+                                <span class="d">@item.Action</span>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    </div>
+</main>
+
+<footer class="wrap foot">Прототип: письма не отправляются, условия не согласовываются.</footer>
+
+<ReminderToasts />
+
+@code {
+    private enum Phase
+    {
+        None,
+        Waking,
+        Model,
+    }
+
+    private string emailsText = Sample.Emails;
+    private string nowText = Sample.Now;
+    private string? summarizedEmails;
+    private string? summarizedNow;
+    private Summary? summary;
+    private string? errorText;
+    private string errorTitle = "";
+    private bool busy;
+    private Phase phase;
+    private HealthResponse? health;
+    private bool ready;
+
+    private readonly Dictionary<string, DraftResponse> drafts = [];
+    private string? draftKey;
+    private bool draftBusy;
+    private string? draftError;
+    private string? copiedKey;
+    private CancellationTokenSource? saveCts;
+
+    private TimeOnly Now => TimeOnly.TryParse(nowText, out var value) ? value : new TimeOnly(10, 0);
+
+    /// <summary>The letters or the time were edited after this summary was built.</summary>
+    private bool Stale => summary is not null && (emailsText != summarizedEmails || nowText != summarizedNow);
+
+    private string ButtonLabel => !busy ? "Собрать сводку" : phase == Phase.Waking ? "Будим сервер…" : "Собираем сводку…";
+
+    private string StatusText => !ready
+        ? "Загружаем интерфейс…"
+        : health?.Status == "ok"
+            ? health.LlmConfigured ? "Модель на связи" : "Ключ модели не задан"
+            : health is null
+                ? "…"
+                : "Сервер спит — проснётся по запросу";
+
+    private string DotClass => ready && health?.Status == "ok" ? (health.LlmConfigured ? "ok" : "warn") : ready && health is not null ? "warn" : "";
+
+    private string DateLabel => ready ? Ru.Date(DateTime.Now) : "";
+
+    private string LetterCount
+    {
+        get
+        {
+            var count = (summary?.Tasks.Sum(t => t.EmailCount) ?? 0) + (summary?.Fyi.Sum(f => f.EmailCount) ?? 0);
+            return $"{count} {Ru.Plural(count, "письмо", "письма", "писем")}";
+        }
+    }
+
+    private string ThreadCount
+    {
+        get
+        {
+            var count = (summary?.Tasks.Count ?? 0) + (summary?.Fyi.Count ?? 0);
+            return $"{count} {Ru.Plural(count, "тема", "темы", "тем")}";
+        }
+    }
+
+    protected override void OnInitialized() => Reminders.Changed += OnRemindersChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var saved = await Browser.LoadInputAsync(JS);
+        if (saved is not null)
+        {
+            emailsText = saved.Emails;
+            nowText = saved.Now;
+        }
+
+        ready = true;
+        health = await Api.HealthAsync();
+        StateHasChanged();
+    }
+
+    private void OnRemindersChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Reminders.Changed -= OnRemindersChanged;
+        saveCts?.Cancel();
+    }
+
+    private async Task BuildSummary()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        phase = Phase.Waking;
+        errorText = null;
+        draftKey = null;
+        draftError = null;
+        try
+        {
+            health = await Api.WaitUntilAwakeAsync(() => _ = InvokeAsync(StateHasChanged));
+            if (health.Status != "ok")
+            {
+                (errorTitle, errorText) = ("Сервер не отвечает", "Не удалось разбудить сервер за полторы минуты. Письма сохранены — попробуйте ещё раз.");
+                return;
+            }
+
+            phase = Phase.Model;
+            var result = await Api.PostAsync<Summary>("api/summary", new SummaryRequest(emailsText, nowText));
+            Reminders.CancelPending();
+            summary = result;
+            summarizedEmails = emailsText;
+            summarizedNow = nowText;
+            drafts.Clear();
+        }
+        catch (ApiException e)
+        {
+            (errorTitle, errorText) = Describe(e);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            (errorTitle, errorText) = ServerUnreachable;
+        }
+        finally
+        {
+            busy = false;
+            phase = Phase.None;
+        }
+    }
+
+    private async Task ToggleDraft(TaskItem task)
+    {
+        if (draftKey == task.Key)
+        {
+            draftKey = null;
+            return;
+        }
+
+        if (draftBusy)
+        {
+            return;
+        }
+
+        draftKey = task.Key;
+        draftError = null;
+        copiedKey = null;
+        if (drafts.ContainsKey(task.Key))
+        {
+            return;
+        }
+
+        draftBusy = true;
+        try
+        {
+            if ((await Api.WaitUntilAwakeAsync()).Status != "ok")
+            {
+                draftError = ServerUnreachable.Text;
+                return;
+            }
+
+            drafts[task.Key] = await Api.PostAsync<DraftResponse>("api/draft", new DraftRequest(emailsText, nowText, task.Key));
+        }
+        catch (ApiException e)
+        {
+            draftError = Describe(e).Text;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            draftError = ServerUnreachable.Text;
+        }
+        finally
+        {
+            draftBusy = false;
+        }
+    }
+
+    private void Remind(TaskItem task) => Reminders.Schedule(task);
+
+    private void NowChanged(ChangeEventArgs change)
+    {
+        nowText = change.Value?.ToString() ?? "";
+        InputChanged();
+    }
+
+    private async Task CopyDraft(TaskItem task)
+    {
+        if (!drafts.TryGetValue(task.Key, out var draft))
+        {
+            return;
+        }
+
+        if (!await Browser.CopyAsync(JS, draft.Text))
+        {
+            draftError = "Не удалось скопировать автоматически — выделите текст черновика и скопируйте его вручную.";
+            return;
+        }
+
+        copiedKey = task.Key;
+        await Task.Delay(2500);
+        if (copiedKey == task.Key)
+        {
+            copiedKey = null;
+        }
+    }
+
+    private void ResetSample()
+    {
+        emailsText = Sample.Emails;
+        nowText = Sample.Now;
+        summary = null;
+        summarizedEmails = null;
+        summarizedNow = null;
+        errorText = null;
+        drafts.Clear();
+        draftKey = null;
+        draftError = null;
+        Reminders.CancelPending();
+        InputChanged();
+    }
+
+    /// <summary>Saves the input shortly after the last keystroke, so a reload does not lose the edited letters.</summary>
+    private void InputChanged()
+    {
+        saveCts?.Cancel();
+        saveCts = new CancellationTokenSource();
+        _ = SaveAfterPauseAsync(saveCts.Token);
+    }
+
+    private async Task SaveAfterPauseAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(600, ct);
+            await Browser.SaveInputAsync(JS, emailsText, nowText);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer keystroke took over.
+        }
+    }
+
+    private static (string Title, string Text) ServerUnreachable => ("Сервер не отвечает", "Попробуйте ещё раз через минуту. Письма сохранены.");
+
+    private static (string Title, string Text) Describe(ApiException e) => e.Code switch
+    {
+        ApiErrors.BadMailFormat => (
+            "Не удалось разобрать письма",
+            "Каждое письмо должно начинаться со строки со временем (например, 09:00), затем идти отправитель и тема, затем текст. Кнопка «Вернуть пример» восстанавливает исходные письма."),
+
+        ApiErrors.LlmNotConfigured => (
+            "Модель не подключена",
+            "На сервере не задан ключ OpenRouter. Письма сохранены — сводка появится, когда ключ добавят."),
+
+        ApiErrors.LlmUnavailable => (
+            "Модель не ответила",
+            "Бесплатная и резервная модели недоступны. Письма сохранены — попробуйте ещё раз."),
+
+        "rate_limited" => ("Слишком много запросов", "Подождите минуту и соберите сводку снова."),
+
+        _ => ("Сервер не ответил", "Попробуйте ещё раз. Письма сохранены."),
+    };
+
+}
