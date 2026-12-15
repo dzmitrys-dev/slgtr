@@ -3,7 +3,7 @@ using Slgtr.Contracts;
 namespace Slgtr.Client.Services;
 
 /// <summary>One scheduled reminder. <see cref="Fired"/> turns true when it is time to show it.</summary>
-public sealed record ReminderItem(Guid Id, string Key, string Subject, string Action, TimeOnly? Deadline, DateTimeOffset DueAt)
+public sealed record ReminderItem(Guid Id, string Key, string Subject, string Action, TimeOnly? Deadline, DateTimeOffset DueAt, string? DeadlineLabel = null)
 {
     public bool Fired { get; internal set; }
 }
@@ -25,9 +25,9 @@ public sealed class ReminderService
 
     public bool IsScheduled(string key) => _items.Any(i => i.Key == key && !i.Fired);
 
-    public void Schedule(TaskItem task)
+    public void Schedule(TaskItem task, string? deadlineLabel = null)
     {
-        var item = new ReminderItem(Guid.NewGuid(), task.Key, task.Subject, task.Action, task.Deadline, DateTimeOffset.Now.Add(Delay));
+        var item = new ReminderItem(Guid.NewGuid(), task.Key, task.Subject, task.Action, task.Deadline, DateTimeOffset.Now.Add(Delay), deadlineLabel);
         _items.Add(item);
         Changed?.Invoke();
         _ = FireAsync(item);

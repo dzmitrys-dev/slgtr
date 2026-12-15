@@ -4,7 +4,10 @@ namespace Slgtr.Contracts;
 public sealed record SummaryRequest(string Emails, string Now);
 
 /// <summary>Body of POST /api/draft. The emails are sent again so the server never keeps mail state.</summary>
-public sealed record DraftRequest(string Emails, string Now, string Key);
+public sealed record DraftRequest(string Emails, string Now, string Key, VerifiedDeadline? Deadline = null);
+
+/// <summary>The deadline the summary verified; sent back with a draft so both features agree on it.</summary>
+public sealed record VerifiedDeadline(TimeOnly? Time, DateOnly? Date, string? Evidence, bool NeedsReview);
 
 /// <summary>A thread that waits for the user.</summary>
 public sealed record TaskItem(
@@ -15,7 +18,10 @@ public sealed record TaskItem(
     string Action,
     TimeOnly? Deadline,
     TimeOnly? PreviousDeadline,
-    int EmailCount);
+    int EmailCount,
+    DateOnly? DeadlineDate = null,
+    string? DeadlineEvidence = null,
+    bool NeedsReview = false);
 
 /// <summary>A thread forwarded for information only.</summary>
 public sealed record FyiItem(string Key, string Subject, string From, string Language, string Action, int EmailCount);
@@ -29,9 +35,9 @@ public sealed record RunInfo(
     bool UsedFallback,
     int Attempts);
 
-public sealed record Summary(IReadOnlyList<TaskItem> Tasks, IReadOnlyList<FyiItem> Fyi, RunInfo Run);
+public sealed record Summary(IReadOnlyList<TaskItem> Tasks, IReadOnlyList<FyiItem> Fyi, RunInfo Run, DateOnly Today);
 
-public sealed record DraftResponse(string Text, string Language, bool GuardTriggered, RunInfo Run);
+public sealed record DraftResponse(string Text, string Language, bool GuardTriggered, double GuardConfidence, RunInfo Run);
 
 public sealed record HealthResponse(string Status, bool LlmConfigured);
 

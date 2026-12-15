@@ -1,48 +1,48 @@
-# Deadlines — rescheduled time hidden by a sentence period
+# Deadlines — language moved into the model, code verifies evidence
 
 ## Problem
 
-A reviewer reproduced two cases in a single thread:
+The first reviewer case (`17:00` moved to `11:00.`) came from a regex that rejected a clock time before a sentence period. Fixing that exposed a deeper issue: a stress run on eight realistic formulations produced seven wrong deadlines.
 
-- `Нужны замечания по проекту договора к 17:00 сегодня.` then `Срок по замечаниям перенесли с 17:00 на 11:00.` — the summary kept **17:00** while the draft correctly used **11:00**.
-- `с 12:00 на 16:00.` — the old deadline survived; deleting the final period made the new one appear.
+- `12:00 PM → 3:00 PM` returned `03:00` while the draft said `3:00 PM`.
+- `Срок перенесли с 12:00 на 15:00, а встречу — на 17:00` returned `17:00`.
+- `Срок сдвинули на 16:00`, `Deadline pushed to 16:00` and `скорректирован` were missed by the move-cue word list.
+- `до 22 декабря … того же дня` lost the absolute date.
 
-The mismatch changed task priority and could make a legal team miss a deadline.
+Adding more regexes and cue words would chase an open-ended language space; a legal deadline error silently changes task priority.
 
 ## Root Cause
 
-`Deadlines.ClockTime` used the lookahead `(?![\d:.])` to avoid matching clock-like fragments inside longer numbers. That also rejected a perfectly normal clock time followed by sentence punctuation: in `на 11:00.` the next character is `.`, so `Mentioned()` returned only `[17:00]`.
-
-`SummaryBuilder` passes the model's `DeadlineTime` (11:00) to `Deadlines.Resolve`. Because 11:00 was absent from the extracted mentions, `Resolve` treated it as invented and "corrected" it to the last visible mention — 17:00. The draft path never applies `Resolve`; the model read the sentence naturally and wrote 11:00. Hence the divergence between the two features with one shared root cause in the regex, not model variance.
-
-A second gap surfaced during investigation: when the model reported any earlier mention after several reschedules, `Resolve` accepted it, so `17:00 → 11:00 → 16:00` could still yield 11:00.
+`Deadlines.Resolve` treated a list of `H:mm` tokens plus a list of move-cue words as an authority over the model's structured answer. That is language understanding implemented as rules: AM/PM markers, day parts, multiple clauses, dates and relative days were outside the rules, so the code overwrote a correct model answer with a wrong extracted number. The draft path never ran that code, which is why the draft and the card disagreed.
 
 ## Solution
 
-- The lookahead is now `(?![\d:]|\.\d)`: a dot is accepted as sentence punctuation and rejected only when it starts fractional seconds (`14:00.30`).
-- `Resolve` gives priority to the last clock time in the sentence with an explicit move cue (`перенес…`, `moved`, `rescheduled`, `postponed`, …) from the last move email. That time wins even if the model reports an earlier mention; a meeting time in another sentence or another email does not override it.
+- The analyst now returns `DeadlineTime`, `DeadlineDate` (ISO) and `DeadlineEvidence` — the exact words establishing the deadline currently in force.
+- `OutputValidator` requires the quote to exist verbatim in the thread, to be short, to parse to the reported time (including `3:00 PM`, `11:00 вечера`, `12 AM`) and to carry a plausible date. Failures use the existing repair round and paid-model fallback.
+- `Mail/DeadlineEvidence.cs` parses numbers only inside the quote; a meeting time after `, а встречу` is excluded. `Deadlines.Resolve` computes date + time and flags unconfirmed cases.
+- The verified deadline is sent with the draft request, re-verified on the server and injected into the writer prompt, so the card and the draft cannot disagree.
+- Sorting is by absolute `(DateOnly, TimeOnly)`; the UI shows a date when it is not today and an explicit «Проверить срок» badge when confidence is low.
+- `microsoft/microsoft-decision-1.1` through OpenRouter's Decisions API classifies commitments in drafts and checks quote support in one batched request per summary. It returns calibrated probabilities, not text; regex lists were removed from this path. Thresholds: `<0.2` no flag, `0.2–0.8` review, `>0.8` block/rewrite. Failures surface as `502` with «Повторить».
 
 ## Files Changed
 
-- `src/Slgtr/Slgtr/Mail/Deadlines.cs`
-- `tests/Slgtr.Tests/DeadlinesTests.cs`
-- `src/Slgtr/Slgtr/Agent/LlmOptions.cs` (primary model switched to `deepseek/deepseek-v4.1-flash-1214` after A/B testing)
-- `README.md`
+- `src/Slgtr/Slgtr/Agent/Analysis.cs`, `Prompts.cs`, `OutputValidator.cs`, `DecisionVerifier.cs`, `MailAgents.cs`, `LlmOptions.cs`
+- `src/Slgtr/Slgtr/Mail/DeadlineEvidence.cs`, `Deadlines.cs`, `SummaryBuilder.cs`
+- `src/Slgtr/Slgtr/Services/MailService.cs`, `Endpoints/ApiEndpoints.cs`, `Program.cs`
+- `src/Slgtr/Slgtr.Client/Contracts/Contracts.cs`, `Pages/Home.razor`, `Components/TaskCard.razor`, `DraftPanel.razor`, `ReminderToasts.razor`, `Services/ReminderService.cs`, `wwwroot/app.css`
+- `tests/Slgtr.Tests/*`, `README.md`
 
 ## Test Coverage
 
-- Regression test: `tests/Slgtr.Tests/DeadlinesTests.cs::Trailing_period_after_rescheduled_time_does_not_hide_the_new_deadline`
-- `Second_reported_case_keeps_the_new_deadline_after_a_period`
-- `Mentioned_accepts_a_clock_time_before_sentence_punctuation` (dot, comma, `!`, `?`, `)`, `;`)
-- `Mentioned_does_not_treat_a_clock_with_seconds_as_a_deadline`
-- `Repeated_move_wins_over_an_earlier_time_reported_by_the_model` (RU and EN)
-- `A_later_unrelated_time_does_not_override_the_rescheduled_deadline`
-- `A_meeting_time_later_in_the_move_email_does_not_become_the_deadline`
-
-Four failing cases were observed RED before their fixes; the full suite is GREEN (68 tests). The live API reproduced the original mismatch (summary 17:00 / draft "к 11:00") before the fix and agreed on 11:00 afterwards.
+- `DeadlineEvidenceTests` — 24-hour, 12-hour, Russian day parts, seconds fragments, clause splitting, verbatim quotes.
+- `DeadlinesTests` — reported reviewer cases, `12:00 PM → 3:00 PM`, repeated moves, ISO dates, unparseable evidence.
+- `OutputValidatorTests` — missing/invented/mismatched evidence, implausible dates.
+- `SummaryBuilderTests` — absolute-date ordering, low-confidence flag, original acceptance order.
+- `DecisionVerifierTests` — thresholds, batch parsing, key isolation.
+- Realistic API checks on the local and public deployments: the seven formerly failing formulations, the original ТЗ sample, drafts with the verified deadline, and the commitment-classifier probes.
 
 ## Prevention
 
-- Keep the punctuation matrix in the test suite; it is the exact class of input that escaped review.
-- Deadline arithmetic stays in plain C# with real letters as input, so model changes cannot reintroduce it.
-- Dates (`до 15 декабря`) are still not modelled — only time of day is. Treat date-bearing threads as a known limitation and extend the contract with an absolute deadline before relying on them.
+- The language boundary is a typed contract with evidence, not a growing list of patterns.
+- Every new deadline formulation goes into `DeadlineEvidenceTests` and a live API scenario before a model or provider change ships.
+- Ambiguity is shown to the user; the code never silently guesses a date from an unsupported phrase.

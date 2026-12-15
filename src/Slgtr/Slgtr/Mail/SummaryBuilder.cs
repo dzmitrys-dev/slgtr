@@ -6,7 +6,12 @@ namespace Slgtr.Mail;
 /// <summary>Turns threads plus the model's analysis into the view model: tasks nearest first, FYI separately.</summary>
 public static class SummaryBuilder
 {
-    public static Summary Build(IReadOnlyList<MailThread> threads, IReadOnlyList<ThreadAnalysis> analysis, RunInfo run)
+    public static Summary Build(
+        IReadOnlyList<MailThread> threads,
+        IReadOnlyList<ThreadAnalysis> analysis,
+        RunInfo run,
+        DateOnly today,
+        IReadOnlyDictionary<string, double>? evidenceScores = null)
     {
         var byKey = analysis.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Last());
         var firstReceived = threads.ToDictionary(t => t.Key, t => t.Emails[0].ReceivedAt);
@@ -21,14 +26,17 @@ public static class SummaryBuilder
                 continue;
             }
 
-            var deadline = Deadlines.Resolve(thread.Emails, Deadlines.TryParse(entry.DeadlineTime));
+            var decision = Deadlines.Resolve(
+                thread.Emails, Deadlines.TryParse(entry.DeadlineTime), entry.DeadlineDate, entry.DeadlineEvidence, today);
             var action = entry.Action.Trim();
+            var uncertain = decision.NeedsReview || IsUncertain(evidenceScores, thread.Key);
 
             if (entry.ExpectsAction && !entry.IsFyi)
             {
                 tasks.Add(new TaskItem(
                     thread.Key, thread.Subject, thread.From, entry.Language, action,
-                    deadline.Current, deadline.Previous, thread.Emails.Count));
+                    decision.Current, decision.Previous, thread.Emails.Count,
+                    decision.Date, decision.Evidence, uncertain));
             }
             else
             {
@@ -37,8 +45,15 @@ public static class SummaryBuilder
         }
 
         return new Summary(
-            [.. tasks.OrderBy(t => t.Deadline ?? TimeOnly.MaxValue).ThenBy(t => firstReceived[t.Key])],
+            [.. tasks
+                .OrderBy(t => t.DeadlineDate ?? DateOnly.MaxValue)
+                .ThenBy(t => t.Deadline ?? TimeOnly.MaxValue)
+                .ThenBy(t => firstReceived[t.Key])],
             [.. fyi.OrderBy(f => firstReceived[f.Key])],
-            run);
+            run,
+            today);
     }
+
+    private static bool IsUncertain(IReadOnlyDictionary<string, double>? scores, string key) =>
+        scores is not null && scores.TryGetValue(key, out var score) && DecisionVerifier.Band(score) != DecisionBand.Yes;
 }

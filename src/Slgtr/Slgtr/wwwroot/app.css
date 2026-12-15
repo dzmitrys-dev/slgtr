@@ -509,6 +509,13 @@ textarea.mailbox:focus-visible { outline-offset: -2px; }
 .tag.danger, .tag.overdue { background: var(--danger-soft); color: var(--danger-text); }
 .tag.info { background: var(--accent-soft); color: var(--accent-text); }
 
+.evidence {
+    max-width: min(46ch, 60vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* ---------- draft ---------- */
 .draft {
     display: grid;

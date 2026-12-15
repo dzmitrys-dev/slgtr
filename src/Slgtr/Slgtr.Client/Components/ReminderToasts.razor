@@ -12,7 +12,7 @@
             <div>
                 <h4>@item.Subject</h4>
                 <p>@item.Action</p>
-                <span class="when mono">Срок: @(item.Deadline is { } deadline ? "до " + deadline.ToString("HH:mm") : "не указан")</span>
+                <span class="when mono">Срок: @(item.DeadlineLabel ?? (item.Deadline is { } deadline ? "до " + deadline.ToString("HH:mm") : "не указан"))</span>
             </div>
             <button class="btn btn-icon" type="button" aria-label="Закрыть напоминание" @onclick="() => Reminders.Dismiss(item.Id)">
                 <Icon Name="close" />

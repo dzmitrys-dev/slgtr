@@ -12,5 +12,7 @@ public sealed class ThreadAnalysis
     public bool IsFyi { get; set; }
     public string Action { get; set; } = "";
     public string? DeadlineTime { get; set; }
+    public string? DeadlineDate { get; set; }
+    public string? DeadlineEvidence { get; set; }
     public string Language { get; set; } = "";
 }

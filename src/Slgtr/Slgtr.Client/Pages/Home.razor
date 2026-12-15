@@ -120,6 +120,7 @@
                         {
                             <TaskCard Task="task"
                                       Now="Now"
+                                      Today="summary.Today"
                                       Draft="drafts.GetValueOrDefault(task.Key)"
                                       DraftOpen="draftKey == task.Key"
                                       DraftBusy="draftBusy && draftKey == task.Key"
@@ -330,7 +331,8 @@
                 return;
             }
 
-            drafts[task.Key] = await Api.PostAsync<DraftResponse>("api/draft", new DraftRequest(emailsText, nowText, task.Key));
+            var verified = new VerifiedDeadline(task.Deadline, task.DeadlineDate ?? summary?.Today, task.DeadlineEvidence, task.NeedsReview);
+            drafts[task.Key] = await Api.PostAsync<DraftResponse>("api/draft", new DraftRequest(emailsText, nowText, task.Key, verified));
         }
         catch (ApiException e)
         {
@@ -346,7 +348,15 @@
         }
     }
 
-    private void Remind(TaskItem task) => Reminders.Schedule(task);
+    private void Remind(TaskItem task)
+    {
+        var label = task.Deadline is null
+            ? null
+            : (task.DeadlineDate is { } date && summary is not null && date != summary.Today
+                ? Ru.Date(date.ToDateTime(task.Deadline.Value)) + ", "
+                : "") + task.Deadline.Value.ToString("HH:mm");
+        Reminders.Schedule(task, label);
+    }
 
     private void NowChanged(ChangeEventArgs change)
     {

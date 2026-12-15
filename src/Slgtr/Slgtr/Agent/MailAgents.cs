@@ -14,7 +14,7 @@ namespace Slgtr.Agent;
 
 public sealed record AnalysisOutcome(AnalysisResult Analysis, RunInfo Run);
 
-public sealed record DraftOutcome(string Text, string Language, bool GuardTriggered, RunInfo Run);
+public sealed record DraftOutcome(string Text, string Language, bool GuardTriggered, double GuardConfidence, RunInfo Run);
 
 public sealed class LlmNotConfiguredException()
     : Exception("OPENROUTER_API_KEY is not set on the server.");
@@ -33,6 +33,7 @@ public sealed partial class MailAgents
     private sealed record CallMeta(string Model, string? Provider, bool ZeroUsage);
 
     private readonly LlmOptions _options;
+    private readonly DecisionVerifier _verifier;
 
     /// <summary>One model call at a time: each stage reuses its capture, and it keeps inside the free plan's per-minute limit.</summary>
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -45,9 +46,10 @@ public sealed partial class MailAgents
 
     public bool IsConfigured => _analystChain is not null;
 
-    public MailAgents(LlmOptions options)
+    public MailAgents(LlmOptions options, DecisionVerifier verifier)
     {
         _options = options;
+        _verifier = verifier;
         if (!options.IsConfigured)
         {
             return;
@@ -64,10 +66,10 @@ public sealed partial class MailAgents
     /// Asks the analyst for every thread, checks the answer, asks once more with the problems listed,
     /// then switches to the paid model. Throws <see cref="LlmFailedException"/> when nothing usable comes back.
     /// </summary>
-    public async Task<AnalysisOutcome> AnalyzeAsync(IReadOnlyList<MailThread> threads, TimeOnly now, CancellationToken ct)
+    public async Task<AnalysisOutcome> AnalyzeAsync(IReadOnlyList<MailThread> threads, TimeOnly now, DateOnly today, CancellationToken ct)
     {
         EnsureConfigured();
-        var prompt = Prompts.Analysis(threads, now);
+        var prompt = Prompts.Analysis(threads, now, today);
         IReadOnlyList<string> problems = [];
         var clock = Stopwatch.StartNew();
         var attempts = 0;
@@ -94,7 +96,7 @@ public sealed partial class MailAgents
                     break;
                 }
 
-                var found = OutputValidator.Validate(result, threads);
+                var found = OutputValidator.Validate(result, threads, today);
                 if (found.Count == 0)
                 {
                     return new AnalysisOutcome(result, ToRun(clock, meta, stage, attempts));
@@ -111,11 +113,12 @@ public sealed partial class MailAgents
     /// Writes a draft for one thread. The commitment guard gets one rewrite; if phrases remain, the draft is
     /// returned with <see cref="DraftOutcome.GuardTriggered"/> set so the UI can warn the user.
     /// </summary>
-    public async Task<DraftOutcome> DraftAsync(MailThread thread, TimeOnly now, CancellationToken ct)
+    public async Task<DraftOutcome> DraftAsync(
+        MailThread thread, TimeOnly now, DateOnly today, VerifiedDeadline? deadline, CancellationToken ct)
     {
         EnsureConfigured();
         var language = LanguageDetector.Detect(string.Join('\n', thread.Emails.Select(e => e.Body)));
-        var prompt = Prompts.Draft(thread, language, now);
+        var prompt = Prompts.Draft(thread, language, now, today, deadline);
         var clock = Stopwatch.StartNew();
         var attempts = 0;
 
@@ -137,14 +140,19 @@ public sealed partial class MailAgents
                 continue;
             }
 
-            var phrases = CommitmentGuard.Find(text);
-            if (phrases.Count > 0 || LanguageDetector.Detect(text) != language)
+            var probability = await _verifier.CommitmentAsync(text, ct);
+            var band = DecisionVerifier.Band(probability);
+            if (band != DecisionBand.No || LanguageDetector.Detect(text) != language)
             {
                 attempts++;
-                var note = phrases.Count > 0 ? Prompts.Rewrite(phrases) : Prompts.Translate(language);
+                var note = band != DecisionBand.No ? Prompts.Rewrite() : Prompts.Translate(language);
                 try
                 {
                     (text, meta) = await TextAsync(stage, prompt + note, ct);
+                    if (band != DecisionBand.No)
+                    {
+                        probability = await _verifier.CommitmentAsync(text, ct);
+                    }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -152,12 +160,13 @@ public sealed partial class MailAgents
                 }
                 catch (Exception)
                 {
-                    // Keep the first draft; the guard result below decides whether it needs a warning.
+                    // Keep the first draft; the probability still decides whether the UI warns.
                 }
             }
 
-            phrases = CommitmentGuard.Find(text);
-            return new DraftOutcome(text, language, phrases.Count > 0, ToRun(clock, meta, stage, attempts));
+            return new DraftOutcome(
+                text, language, DecisionVerifier.Band(probability) != DecisionBand.No, probability,
+                ToRun(clock, meta, stage, attempts));
         }
 
         throw new LlmFailedException("The writer returned no draft.");

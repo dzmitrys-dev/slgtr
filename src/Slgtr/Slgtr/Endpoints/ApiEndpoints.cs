@@ -50,7 +50,7 @@ public static class ApiEndpoints
             .RequireRateLimiting(SummaryPolicy);
 
         api.MapPost("/draft", async (DraftRequest request, MailService mail, ILogger<Program> log, CancellationToken ct) =>
-                await TryAsync(async () => Results.Ok(await mail.DraftAsync(request.Emails, request.Now, request.Key, ct)), log, ct))
+                await TryAsync(async () => Results.Ok(await mail.DraftAsync(request.Emails, request.Now, request.Key, request.Deadline, ct)), log, ct))
             .RequireRateLimiting(DraftPolicy);
 
         return app;

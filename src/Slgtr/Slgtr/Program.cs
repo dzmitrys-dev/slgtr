@@ -26,6 +26,7 @@ builder.Services.AddRateLimiter(options => options.AddMailRateLimits());
 
 // The key stays on the server; the browser only talks to /api.
 builder.Services.AddSingleton(LlmOptions.FromEnvironment());
+builder.Services.AddSingleton<DecisionVerifier>();
 builder.Services.AddSingleton<MailAgents>();
 builder.Services.AddSingleton<MailService>();
 

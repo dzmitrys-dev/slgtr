@@ -28,6 +28,16 @@
             <span class="sep">·</span>
             <span>срок перенесён с @previous.ToString("HH:mm")</span>
         }
+        @if (!string.IsNullOrEmpty(Task.DeadlineEvidence))
+        {
+            <span class="sep">·</span>
+            <span class="evidence" title="@Task.DeadlineEvidence">основание: @ShortEvidence</span>
+        }
+        @if (Task.NeedsReview)
+        {
+            <span class="sep">·</span>
+            <span class="tag warn"><Icon Name="alert" Size="12" />Проверить срок</span>
+        }
         @if (Tone != "")
         {
             <span class="tag @Tone"><Icon Name="clock" Size="12" />@(Tone == "soon" ? "Срок близко" : "Просрочено")</span>
@@ -67,6 +77,9 @@
     public TimeOnly Now { get; set; }
 
     [Parameter]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
     public DraftResponse? Draft { get; set; }
 
     [Parameter]
@@ -93,18 +106,36 @@
     [Parameter]
     public EventCallback OnCopy { get; set; }
 
+    private bool AnotherDay => Task.DeadlineDate is { } date && date != Today;
     private TimeSpan UntilDeadline => (Task.Deadline ?? Now) - Now;
 
-    /// <summary>"" when the deadline is comfortable, "soon" within an hour, "overdue" in the past. Not colour alone: the caption says it too.</summary>
-    private string Tone => Task.Deadline is null
+    private string ShortEvidence => Task.DeadlineEvidence is null
+        ? ""
+        : Task.DeadlineEvidence.Length <= 64 ? Task.DeadlineEvidence : Task.DeadlineEvidence[..64] + "…";
+
+    /// <summary>"" when the deadline is comfortable, "soon" within an hour, "overdue" in the past. Another day is neither: it cannot be late today.</summary>
+    private string Tone => Task.Deadline is null || AnotherDay
         ? ""
         : UntilDeadline < TimeSpan.Zero ? "overdue"
         : UntilDeadline <= TimeSpan.FromHours(1) ? "soon"
         : "";
 
-    private string DueCaption => Task.Deadline is null
-        ? "срок не указан"
-        : UntilDeadline < TimeSpan.Zero
-            ? "просрочен на " + Ru.Span(-UntilDeadline)
-            : "сегодня · через " + Ru.Span(UntilDeadline);
+    private string DueCaption
+    {
+        get
+        {
+            if (Task.Deadline is null)
+            {
+                return "срок не указан";
+            }
+
+            var day = AnotherDay && Task.DeadlineDate is { } date
+                ? Ru.Date(date.ToDateTime(Task.Deadline.Value)) + " · "
+                : "";
+            var rest = UntilDeadline < TimeSpan.Zero
+                ? "просрочен на " + Ru.Span(-UntilDeadline)
+                : "через " + Ru.Span(UntilDeadline);
+            return day + rest;
+        }
+    }
 }
