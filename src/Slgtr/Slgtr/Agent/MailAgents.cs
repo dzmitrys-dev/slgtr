@@ -250,7 +250,7 @@ public sealed partial class MailAgents
             Attempts: attempts);
     }
 
-    /// <summary>"meta/muse-ember-1.1:free" becomes "muse-ember-1.1:free".</summary>
+    /// <summary>"deepseek/deepseek-v4.1-flash-1214" becomes "deepseek-v4.1-flash-1214".</summary>
     internal static string ShortModelName(string model)
     {
         var slash = model.IndexOf('/');

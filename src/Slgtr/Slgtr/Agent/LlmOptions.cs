@@ -3,7 +3,7 @@ namespace Slgtr.Agent;
 /// <summary>Model routing for one OpenRouter key. Everything can be overridden with environment variables.</summary>
 public sealed record LlmOptions
 {
-    public const string DefaultPrimaryModel = "meta/muse-ember-1.1:free";
+    public const string DefaultPrimaryModel = "deepseek/deepseek-v4.1-flash-1214";
     public const string DefaultFallbackModel = "deepseek/deepseek-v4.1-flash-1017";
 
     /// <summary>Server-side only; never reaches the browser.</summary>
@@ -11,10 +11,10 @@ public sealed record LlmOptions
 
     public string Endpoint { get; init; } = "https://openrouter.ai/api/v1";
 
-    /// <summary>Free model that serves a normal request.</summary>
+    /// <summary>Cheap model that serves a normal request.</summary>
     public string PrimaryModel { get; init; } = DefaultPrimaryModel;
 
-    /// <summary>Paid model that takes over when the free one fails. Routed to the cheapest provider.</summary>
+    /// <summary>Paid model that takes over when the primary one fails. Routed to the cheapest provider.</summary>
     public string FallbackModel { get; init; } = DefaultFallbackModel;
 
     /// <summary>Lifetime of OpenRouter's exact-response cache; identical pastes are answered from cache for free.</summary>

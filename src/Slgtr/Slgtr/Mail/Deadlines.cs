@@ -12,12 +12,23 @@ public sealed record DeadlineDecision(TimeOnly? Current, TimeOnly? Previous, boo
 /// </summary>
 public static partial class Deadlines
 {
-    [GeneratedRegex(@"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:.])")]
+    // A dot after the clock is usually sentence punctuation ("до 11:00."), not part of a longer number.
+    // Reject it only when it starts fractional seconds ("11:00.30").
+    [GeneratedRegex(@"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:]|\.\d)")]
     private static partial Regex ClockTime();
+
+    [GeneratedRegex(@"перенес|перенос|новый срок|moved|rescheduled|postponed|push(?:ed)? back", RegexOptions.IgnoreCase)]
+    private static partial Regex MoveCue();
+
+    [GeneratedRegex(@"[^.!?\n]+")]
+    private static partial Regex Sentence();
 
     /// <summary>Every clock time mentioned in the thread, in order of first appearance.</summary>
     public static IReadOnlyList<TimeOnly> Mentioned(IReadOnlyList<Email> emails) =>
-        [.. emails.SelectMany(e => ClockTime().Matches(e.Body)).Select(m => TimeOnly.Parse(m.Value)).Distinct()];
+        [.. emails.SelectMany(e => ClockTimes(e.Body)).Distinct()];
+
+    private static IEnumerable<TimeOnly> ClockTimes(string text) =>
+        ClockTime().Matches(text).Select(m => TimeOnly.Parse(m.Value));
 
     public static DeadlineDecision Resolve(IReadOnlyList<Email> emails, TimeOnly? modelDeadline)
     {
@@ -27,9 +38,13 @@ public static partial class Deadlines
         }
 
         var mentions = Mentioned(emails);
-        var current = reported;
-        var corrected = false;
-        if (mentions.Count > 0 && !mentions.Contains(current))
+        // The last explicit reschedule outranks every earlier mention, even when the model reports one of those.
+        var move = emails.LastOrDefault(e => MoveCue().IsMatch(e.Body));
+        var moveSentence = move is null ? null : Sentence().Matches(move.Body).LastOrDefault(m => MoveCue().IsMatch(m.Value))?.Value;
+        var movedTimes = moveSentence is null ? [] : ClockTimes(moveSentence).Distinct().ToList();
+        var current = movedTimes.Count > 0 ? movedTimes[^1] : reported;
+        var corrected = current != reported;
+        if (move is null && mentions.Count > 0 && !mentions.Contains(current))
         {
             current = mentions[^1];
             corrected = true;
