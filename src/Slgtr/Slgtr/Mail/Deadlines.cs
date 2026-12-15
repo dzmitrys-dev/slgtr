@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Slgtr.Mail;
 
-/// <param name="Corrected">The model named a time that is not in the letters; the last mentioned time was used instead.</param>
+/// <param name="Corrected">The model's time differed from the last explicit reschedule (or from the mentioned times).</param>
 public sealed record DeadlineDecision(TimeOnly? Current, TimeOnly? Previous, bool WasMoved, bool Corrected);
 
 /// <summary>
